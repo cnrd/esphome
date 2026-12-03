@@ -129,10 +129,6 @@ OpenthermData OpenthermHub::build_request_(MessageId request_id) const {
 OpenthermHub::OpenthermHub() : Component(), in_pin_{}, out_pin_{} {}
 
 void OpenthermHub::process_response(OpenthermData &data) {
-  ESP_LOGD(TAG, "Received OpenTherm response with id %d (%s)", data.id,
-           this->opentherm_->message_id_to_str((MessageId) data.id));
-  this->opentherm_->debug_data(data);
-
   switch (data.id) {
     OPENTHERM_SENSOR_MESSAGE_HANDLERS(OPENTHERM_MESSAGE_RESPONSE_MESSAGE, OPENTHERM_MESSAGE_RESPONSE_ENTITY, ,
                                       OPENTHERM_MESSAGE_RESPONSE_POSTSCRIPT, )
@@ -343,6 +339,7 @@ void OpenthermHub::start_conversation_() {
   this->opentherm_->debug_data(request);
   // Send the request
   this->last_conversation_start_ = millis();
+  this->last_request_ = request;
   this->opentherm_->send(request);
 }
 
@@ -356,8 +353,19 @@ void OpenthermHub::read_response_() {
 
   this->stop_opentherm_();
 
+  ESP_LOGD(TAG, "Received OpenTherm response with id %d (%s)", response.id,
+           this->opentherm_->message_id_to_str((MessageId) response.id));
+  this->opentherm_->debug_data(response);
+
+  const bool matching_ack =
+      response.id == this->last_request_.id && ((this->last_request_.type == READ_DATA && response.type == READ_ACK) ||
+                                                (this->last_request_.type == WRITE_DATA && response.type == WRITE_ACK));
+  // Validate the wire header before automations can translate a valid reply
+  // back to the original data ID. Rejected frames remain visible to callbacks.
   this->before_process_response_callback_.call(response);
-  this->process_response(response);
+  if (matching_ack) {
+    this->process_response(response);
+  }
 
   this->message_iterator_++;
 }
